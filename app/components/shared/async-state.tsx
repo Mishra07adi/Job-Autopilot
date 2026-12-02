@@ -52,13 +52,23 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <Empty className="border border-dashed">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">{icon ?? <InboxIcon />}</EmptyMedia>
+    <Empty className="relative overflow-hidden border border-dashed border-border/70 bg-gradient-to-b from-primary/[0.03] to-transparent">
+      {/* soft brand glow behind the icon so empty states feel intentional, not barren */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-10 size-40 -translate-x-1/2 rounded-full bg-brand-gradient opacity-[0.07] blur-2xl"
+      />
+      <EmptyHeader className="relative">
+        <EmptyMedia
+          variant="icon"
+          className="bg-brand-gradient text-white shadow-brand ring-1 ring-white/15 [&_svg]:size-5"
+        >
+          {icon ?? <InboxIcon />}
+        </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
         {description ? <EmptyDescription>{description}</EmptyDescription> : null}
       </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {action ? <EmptyContent className="relative">{action}</EmptyContent> : null}
     </Empty>
   );
 }
