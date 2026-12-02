@@ -20,9 +20,15 @@ export function Topbar() {
   const title = TITLES[pathname] ?? "Job AutoPilot";
 
   return (
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur supports-backdrop-filter:bg-background/60">
+    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border/60 bg-background/70 px-4 backdrop-blur-xl supports-backdrop-filter:bg-background/50">
+      {/* thin gradient hairline so the top edge reads as branded, not generic */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-brand-gradient opacity-40"
+      />
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mr-1 h-5" />
+      <span aria-hidden className="size-1.5 rounded-full bg-brand-gradient shadow-brand" />
       <h1 className="font-heading text-sm font-semibold text-foreground">{title}</h1>
       <div className="ml-auto flex items-center gap-2">
         <HealthPills />

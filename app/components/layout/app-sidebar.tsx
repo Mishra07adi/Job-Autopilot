@@ -25,6 +25,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboardIcon },
@@ -45,7 +46,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link href="/" />}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-sm">
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-brand-gradient text-white shadow-brand ring-1 ring-white/20">
                 <RocketIcon className="size-4" />
               </div>
               <div className="flex flex-col gap-0.5 leading-none">
