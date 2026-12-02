@@ -126,7 +126,7 @@ Draft the cold outreach email now, following every rule in the system prompt exa
     parsed = { subject: `Application for ${job.title}`, body: raw };
   }
 
-  let subject = typeof parsed.subject === "string" && parsed.subject.trim() ? parsed.subject.trim() : `Application for ${job.title}`;
+  const subject = typeof parsed.subject === "string" && parsed.subject.trim() ? parsed.subject.trim() : `Application for ${job.title}`;
   let body = typeof parsed.body === "string" && parsed.body.trim() ? parsed.body.trim() : raw.trim();
 
   // Defensive post-processing — guarantees the rules hold regardless of model compliance.

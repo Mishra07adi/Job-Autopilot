@@ -73,18 +73,21 @@ model HRContact {
   source      String // linkedin_post | company_page | mx_pattern
   confidence  Int      @default(50)
   createdAt   DateTime @default(now())
+
+  coldEmails ColdEmail[]
 }
 
 model ColdEmail {
-  id        Int       @id @default(autoincrement())
+  id        Int        @id @default(autoincrement())
   jobId     Int
-  job       Job       @relation(fields: [jobId], references: [id])
+  job       Job        @relation(fields: [jobId], references: [id])
   contactId Int?
+  contact   HRContact? @relation(fields: [contactId], references: [id])
   subject   String
   body      String
-  status    String    @default("draft") // draft | sent | failed
+  status    String     @default("draft") // draft | sent | failed
   sentAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime   @default(now())
 }
 
 model ApplicationAttempt {

@@ -20,6 +20,14 @@
 //   send_email           -> NOT handled here either -- Dev-Core owns the cold-email
 //                           *send* endpoint per ARCHITECTURE.md module 3. Marked
 //                           "skipped" with an explanatory resultJson if seen.
+//   open_login           -> dispatches to linkedin.startLoginFlow()/naukri.startLoginFlow()
+//                           based on task.platform. Opens a visible browser window;
+//                           the human completes login by hand. Added during
+//                           integration -- bridges POST /api/mcp (Connections page's
+//                           Login button) to the already-built startLoginFlow().
+//   verify_session        -> dispatches to linkedin.verifySession()/naukri.verifySession().
+//                           Added during integration -- bridges POST /api/mcp
+//                           (Connections page's Verify button).
 //
 // Every step also writes an AutomationRun row, independent of whether the parent
 // task ultimately succeeds or fails, so there's an audit trail per step even for a
@@ -85,6 +93,12 @@ async function processTask(task: NonNullable<Awaited<ReturnType<typeof claimNext
       case "apply":
         await handleApply(task);
         break;
+      case "open_login":
+        await handleOpenLogin(task);
+        break;
+      case "verify_session":
+        await handleVerifySession(task);
+        break;
       case "search_safe":
         await logRun(task.id, task.type, "done", "search_safe is owned by the web app / Dev-Core (module 2); nothing to do here.");
         await finishTask(task.id, "skipped", { reason: "search_safe is handled outside the worker" });
@@ -105,6 +119,47 @@ async function processTask(task: NonNullable<Awaited<ReturnType<typeof claimNext
 }
 
 type Task = NonNullable<Awaited<ReturnType<typeof claimNextTask>>>;
+
+function platformModule(platform: string | null) {
+  if (platform === "linkedin") return linkedin;
+  if (platform === "naukri") return naukri;
+  return null;
+}
+
+async function handleOpenLogin(task: Task) {
+  const mod = platformModule(task.platform);
+  if (!mod) {
+    await logRun(task.id, "open_login", "failed", `invalid platform: ${task.platform}`);
+    await finishTask(task.id, "failed", { error: `invalid platform: ${task.platform}` });
+    return;
+  }
+
+  const breaker = await checkCircuitBreaker(task.platform as "linkedin" | "naukri");
+  if (!breaker.allowed) {
+    await logRun(task.id, "open_login", "failed", breaker.reason);
+    await finishTask(task.id, "failed", { error: breaker.reason });
+    return;
+  }
+
+  const result = await mod.startLoginFlow();
+  await logRun(task.id, "open_login", "done", result.message);
+  await finishTask(task.id, "done", result);
+}
+
+async function handleVerifySession(task: Task) {
+  const mod = platformModule(task.platform);
+  if (!mod) {
+    await logRun(task.id, "verify_session", "failed", `invalid platform: ${task.platform}`);
+    await finishTask(task.id, "failed", { error: `invalid platform: ${task.platform}` });
+    return;
+  }
+
+  // verifySession() checks the breaker itself (see linkedin.ts/naukri.ts header
+  // comments) since it's safe/read-only to call frequently; no need to duplicate here.
+  const result = await mod.verifySession();
+  await logRun(task.id, "verify_session", "done", `authenticated=${result.authenticated}`);
+  await finishTask(task.id, "done", result);
+}
 
 async function handleSearchLinkedin(task: Task) {
   const payload = safeParseJson(task.payloadJson) as { keywords?: string; location?: string };

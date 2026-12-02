@@ -65,12 +65,16 @@ export default function ResumePage() {
     [refresh]
   );
 
+  // There's no persistent "accepted but not yet tailored" state on the server —
+  // acceptedSuggestionIds is always passed directly to /tailor. Accepting one
+  // suggestion individually just tailors that one section immediately; "Accept
+  // all & tailor" (below) does the same with every suggestion's id at once.
   const handleAccept = useCallback(
     async (suggestion: AiSuggestion, resumeId: number) => {
       const id = suggestion.id ?? suggestion.title;
       setAcceptingId(id);
-      const result = await apiMutate(`/api/resumes/${resumeId}/suggestions/accept`, "POST", {
-        suggestionId: suggestion.id,
+      const result = await apiMutate(`/api/resumes/${resumeId}/tailor`, "POST", {
+        acceptedSuggestionIds: [suggestion.id],
       });
       if (result.ok) {
         toast.success("Suggestion applied to tailored draft.");
@@ -83,17 +87,22 @@ export default function ResumePage() {
     [refresh]
   );
 
-  const handleTailor = useCallback(async (resumeId: number) => {
-    setTailoring(true);
-    const result = await apiMutate(`/api/resumes/${resumeId}/tailor`, "POST");
-    if (result.ok) {
-      toast.success("Tailored resume generated.");
-      refresh();
-    } else {
-      toast.error(result.error);
-    }
-    setTailoring(false);
-  }, [refresh]);
+  const handleTailor = useCallback(
+    async (resumeId: number, suggestions: AiSuggestion[]) => {
+      setTailoring(true);
+      const result = await apiMutate(`/api/resumes/${resumeId}/tailor`, "POST", {
+        acceptedSuggestionIds: suggestions.map((s) => s.id),
+      });
+      if (result.ok) {
+        toast.success("Tailored resume generated.");
+        refresh();
+      } else {
+        toast.error(result.error);
+      }
+      setTailoring(false);
+    },
+    [refresh]
+  );
 
   const resume = state.status === "ready" ? state.data : null;
 
@@ -152,60 +161,57 @@ export default function ResumePage() {
         </TabsContent>
 
         <TabsContent value="review" className="mt-4 flex flex-col gap-4">
-          {resume && (
-            <>
-              <Card>
-                <CardContent className="flex flex-wrap items-center justify-between gap-4">
-                  <AtsScore score={resume.atsScore} />
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => handleTailor(resume.id)}
-                      disabled={tailoring}
-                    >
-                      <SparklesIcon className="size-4" />
-                      {tailoring ? "Tailoring…" : "Accept all & tailor"}
-                    </Button>
-                    <Button
-                      disabled={!resume.tailoredText}
-                      render={<a href={`/api/resumes/${resume.id}/download`} download />}
-                    >
-                      <DownloadIcon className="size-4" />
-                      Download tailored resume
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+          {resume && (() => {
+            const suggestions = parseJsonSafely<AiSuggestion[]>(resume.aiSuggestions, []);
+            return (
+              <>
+                <Card>
+                  <CardContent className="flex flex-wrap items-center justify-between gap-4">
+                    <AtsScore score={resume.atsScore} />
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => handleTailor(resume.id, suggestions)}
+                        disabled={tailoring || suggestions.length === 0}
+                      >
+                        <SparklesIcon className="size-4" />
+                        {tailoring ? "Tailoring…" : "Accept all & tailor"}
+                      </Button>
+                      <Button
+                        disabled={!resume.tailoredText}
+                        render={<a href={`/api/resumes/${resume.id}/download`} download />}
+                      >
+                        <DownloadIcon className="size-4" />
+                        Download tailored resume
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>AI suggestions</CardTitle>
-                  <CardDescription>Grouped by priority. Accept individually or tailor everything at once.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {(() => {
-                    const suggestions = parseJsonSafely<AiSuggestion[]>(resume.aiSuggestions, []);
-                    if (suggestions.length === 0) {
-                      return (
-                        <EmptyState
-                          icon={<SparklesIcon />}
-                          title="No suggestions yet"
-                          description="AI analysis may still be running, or hasn't been triggered for this resume."
-                        />
-                      );
-                    }
-                    return (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>AI suggestions</CardTitle>
+                    <CardDescription>Grouped by priority. Accept individually or tailor everything at once.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {suggestions.length === 0 ? (
+                      <EmptyState
+                        icon={<SparklesIcon />}
+                        title="No suggestions yet"
+                        description="AI analysis may still be running, or hasn't been triggered for this resume."
+                      />
+                    ) : (
                       <SuggestionsList
                         suggestions={suggestions}
                         onAccept={(s) => handleAccept(s, resume.id)}
                         acceptingId={acceptingId}
                       />
-                    );
-                  })()}
-                </CardContent>
-              </Card>
-            </>
-          )}
+                    )}
+                  </CardContent>
+                </Card>
+              </>
+            );
+          })()}
         </TabsContent>
       </Tabs>
     </div>

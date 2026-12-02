@@ -9,8 +9,10 @@
 //   app does NOT process these rows itself (except the safe-tier synchronous
 //   fallback in POST /api/jobs/search) — the worker's queue consumer claims
 //   and processes pending rows (see ARCHITECTURE.md).
-//   Valid `type` values (per ARCHITECTURE.md): search_safe | search_linkedin |
-//   search_naukri | scan_linkedin_posts | send_email | apply
+//   Valid `type` values (per ARCHITECTURE.md, plus two added during integration
+//   for the Connections page's login/verify buttons — see POST /api/mcp and
+//   worker/src/queue.ts): search_safe | search_linkedin | search_naukri |
+//   scan_linkedin_posts | send_email | apply | open_login | verify_session
 //
 // Response 200 (GET): { tasks: AutomationTask[] }
 // Response 200 (POST): { task: AutomationTask }
@@ -27,6 +29,8 @@ const VALID_TYPES = [
   "scan_linkedin_posts",
   "send_email",
   "apply",
+  "open_login",
+  "verify_session",
 ];
 
 export async function GET(req: NextRequest) {
