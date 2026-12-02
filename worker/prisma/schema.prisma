@@ -1,0 +1,158 @@
+// Worker's own copy of the shared data contract. This is intentionally a 1:1 copy of
+// app/prisma/schema.prisma (Dev-Core owns that file — DO NOT edit it from here).
+//
+// Why a copy instead of importing app/generated/prisma directly:
+//   - app/generated/** is gitignored (a local build artifact of `prisma generate`),
+//     and in a worktree-isolated dev setup it may simply not exist yet when this
+//     worker is installed/run independently of the app's own install step.
+//   - Generating our own client here means `npm install && npx prisma generate`
+//     inside worker/ is self-sufficient and doesn't depend on Dev-Core's build state.
+//   - Both clients point at the exact same SQLite file (DATABASE_URL in worker/.env
+//     resolves to ../app/dev.db), so this is just two generated query-builders over
+//     one physical database — not a second source of truth.
+//
+// IMPORTANT: if Dev-Core changes app/prisma/schema.prisma, this file must be updated
+// to match (model shapes must stay identical) and `npx prisma generate` re-run here.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Resume {
+  id            Int      @id @default(autoincrement())
+  fileName      String
+  filePath      String
+  rawText       String
+  parsedData    String // JSON string
+  aiSuggestions String // JSON string
+  tailoredText  String?
+  atsScore      Int?     @default(0)
+  status        String   @default("uploaded") // uploaded | analyzed | tailored
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  jobs Job[]
+}
+
+model CandidateProfile {
+  id                   Int      @id @default(autoincrement())
+  resumeId             Int?
+  fullName             String?
+  email                String?
+  phone                String?
+  currentCtc           String?
+  expectedCtc          String?
+  noticePeriodDays     String?
+  totalExperienceYears String?
+  currentLocation      String?
+  preferredLocations   String?
+  workAuthorization    String?
+  willingToRelocate    Boolean  @default(true)
+  customAnswersJson    String   @default("{}")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model Job {
+  id             Int      @id @default(autoincrement())
+  resumeId       Int
+  resume         Resume   @relation(fields: [resumeId], references: [id])
+  title          String
+  company        String
+  location       String?
+  url            String
+  description    String
+  source         String // remoteok | google_jobs | linkedin_jobs | linkedin_post | naukri
+  applyType      String? // easy_apply | quick_apply | external
+  relevanceScore Float    @default(0)
+  status         String   @default("matched") // matched | applied | skipped | failed
+  createdAt      DateTime @default(now())
+
+  hrContacts   HRContact[]
+  coldEmails   ColdEmail[]
+  applications ApplicationAttempt[]
+}
+
+model HRContact {
+  id          Int      @id @default(autoincrement())
+  jobId       Int
+  job         Job      @relation(fields: [jobId], references: [id])
+  name        String?
+  email       String
+  linkedinUrl String?
+  role        String?
+  source      String // linkedin_post | company_page | mx_pattern
+  confidence  Int      @default(50)
+  createdAt   DateTime @default(now())
+}
+
+model ColdEmail {
+  id        Int       @id @default(autoincrement())
+  jobId     Int
+  job       Job       @relation(fields: [jobId], references: [id])
+  contactId Int?
+  subject   String
+  body      String
+  status    String    @default("draft") // draft | sent | failed
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model ApplicationAttempt {
+  id          Int       @id @default(autoincrement())
+  jobId       Int
+  job         Job       @relation(fields: [jobId], references: [id])
+  platform    String // linkedin | naukri
+  applyType   String?
+  status      String // ready_to_submit | applied | needs_input | skipped_external | needs_login | failed
+  answersJson String?
+  errorReason String?
+  appliedAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+/// One row per platform. Doubles as circuit-breaker state — the worker checks
+/// cooldownUntil before ever attempting that platform again.
+model PortalSession {
+  id             Int       @id @default(autoincrement())
+  platform       String    @unique // linkedin | naukri
+  status         String    @default("disconnected") // connected | needs_login | paused | disconnected
+  accountLabel   String?
+  profileDir     String
+  lastVerifiedAt DateTime?
+  cooldownUntil  DateTime?
+  cooldownReason String? // waf_block | challenge | rate_limit
+  appliesToday   Int       @default(0)
+  appliesDate    String? // yyyy-mm-dd; reset appliesToday when this rolls over
+  updatedAt      DateTime  @updatedAt
+}
+
+/// The polling queue. The worker claims pending rows, processes them, writes the result
+/// back. The web app (or the worker's own cron) is the only thing that ever inserts rows.
+model AutomationTask {
+  id           Int      @id @default(autoincrement())
+  type         String // search_safe | search_linkedin | search_naukri | scan_linkedin_posts | send_email | apply
+  platform     String? // linkedin | naukri | null for platform-agnostic tasks
+  resumeId     Int?
+  jobId        Int?
+  payloadJson  String   @default("{}")
+  status       String   @default("pending") // pending | running | done | failed | skipped
+  attempts     Int      @default(0)
+  resultJson   String?
+  scheduledFor DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model AutomationRun {
+  id        Int      @id @default(autoincrement())
+  taskId    Int?
+  step      String
+  status    String // running | done | failed
+  details   String?
+  createdAt DateTime @default(now())
+}
