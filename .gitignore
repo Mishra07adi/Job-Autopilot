@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+app/generated/
+app/dev.db*
+app/uploads/*
+!app/uploads/.gitkeep
+.env
+.env.local
+.browser-profiles/
+.DS_Store
