@@ -300,6 +300,13 @@ async function handleApply(task: Task) {
     return;
   }
 
+  // NOTE: this is a non-incrementing dry-run check, purely so an exhausted quota
+  // fails fast here instead of after opening a browser for nothing. It is NOT the
+  // safety-load-bearing check -- linkedin.applyToJob()/naukri.applyToJob() each call
+  // the atomic consumeDailyQuota() themselves immediately before actually applying,
+  // and THAT is the real enforcement point. If this early check is ever removed as
+  // "redundant", that's fine; if consumeDailyQuota() inside applyToJob is ever
+  // removed instead, the daily cap silently stops being enforced -- don't do that.
   const quota = await checkDailyQuota(platform);
   if (!quota.allowed) {
     await logRun(task.id, "apply", "failed", `daily quota exhausted (${quota.appliesToday}/${quota.max})`);

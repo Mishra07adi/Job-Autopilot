@@ -62,29 +62,48 @@ export async function checkDailyQuota(platform: Platform): Promise<QuotaCheck> {
 export async function consumeDailyQuota(platform: Platform): Promise<QuotaCheck> {
   const max = getDailyApplyMax();
   const today = todayStr();
-  const session = await ensurePortalSession(platform);
+  await ensurePortalSession(platform); // make sure the row exists before anything below
 
-  const currentCount = session.appliesDate === today ? session.appliesToday : 0;
-
-  if (currentCount >= max) {
-    console.log(
-      `[quota] ${platform} has hit its daily apply max (${currentCount}/${max}). Hard-stopping further applies today.`,
-    );
-    // Make sure the row reflects the (possibly reset) date even when we don't apply.
-    await prisma.portalSession.update({
-      where: { platform },
-      data: { appliesDate: today, appliesToday: currentCount },
-    });
-    return { allowed: false, appliesToday: currentCount, max };
-  }
-
-  const updated = await prisma.portalSession.update({
-    where: { platform },
-    data: { appliesDate: today, appliesToday: currentCount + 1 },
+  // Idempotent day-rollover reset. A conditional updateMany rather than an
+  // unconditional update: if two callers both notice the date rolled over, both
+  // writing appliesToday=0/appliesDate=today is harmless (same end state), but
+  // gating on `appliesDate: { not: today }` means a caller that's already caught up
+  // doesn't stomp a concurrent increment that landed first.
+  //
+  // appliesDate is nullable (a freshly created PortalSession row has never applied,
+  // so it starts at null) -- SQL's `<> 'today'` does NOT match NULL (NULL comparisons
+  // are never true), so `{ not: today }` alone silently fails to match a brand-new
+  // row and appliesDate would stay null forever, which then fails to match the
+  // `appliesDate: today` filter in the increment step below too, permanently
+  // reporting the quota as exhausted. OR-in the null case explicitly. Caught by the
+  // quota tests in tests/circuit-breaker-and-quota.test.ts.
+  await prisma.portalSession.updateMany({
+    where: { platform, OR: [{ appliesDate: null }, { appliesDate: { not: today } }] },
+    data: { appliesToday: 0, appliesDate: today },
   });
 
-  console.log(`[quota] ${platform} apply ${updated.appliesToday}/${max} for ${today}.`);
-  return { allowed: true, appliesToday: updated.appliesToday, max };
+  // Atomic check-and-increment: the WHERE clause (appliesToday < max) is evaluated
+  // by the database at the moment this single UPDATE statement runs, not from a
+  // value read earlier in this function -- this is the same optimistic-claim shape
+  // as claimNextTask() in queue.ts, which is the one place this codebase already
+  // got this pattern right. Two concurrent callers can no longer both read "7" and
+  // both write "8"; only one UPDATE can match-and-increment past any given count.
+  const result = await prisma.portalSession.updateMany({
+    where: { platform, appliesDate: today, appliesToday: { lt: max } },
+    data: { appliesToday: { increment: 1 } },
+  });
+
+  const current = await prisma.portalSession.findUniqueOrThrow({ where: { platform } });
+
+  if (result.count === 0) {
+    console.log(
+      `[quota] ${platform} has hit its daily apply max (${current.appliesToday}/${max}). Hard-stopping further applies today.`,
+    );
+    return { allowed: false, appliesToday: current.appliesToday, max };
+  }
+
+  console.log(`[quota] ${platform} apply ${current.appliesToday}/${max} for ${today}.`);
+  return { allowed: true, appliesToday: current.appliesToday, max };
 }
 
 /** Random delay in ms, used to spread apply attempts across the day instead of bursting. */

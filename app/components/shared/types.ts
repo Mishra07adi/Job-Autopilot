@@ -105,6 +105,10 @@ export type ApplicationPlatform = "linkedin" | "naukri";
 export type ApplicationStatus =
   | "ready_to_submit"
   | "applied"
+  // A submit action was taken but no success confirmation could be detected
+  // afterward (see worker/src/naukri.ts's verifyApplySuccess) -- distinct from
+  // "applied" (confirmed) so the audit trail doesn't overstate certainty.
+  | "applied_unverified"
   | "needs_input"
   | "skipped_external"
   | "needs_login"

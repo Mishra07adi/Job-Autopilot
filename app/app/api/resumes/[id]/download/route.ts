@@ -5,7 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { jsonError } from "@/lib/api-helpers";
+import { jsonError, sanitizeFilenamePart } from "@/lib/api-helpers";
 import { formatResumePlainText } from "@/lib/resume-format";
 import { renderResumeDocx } from "@/lib/resume-docx";
 import { normalizeParsedResume } from "@/lib/resume-types";
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       ? resume.tailoredText
       : formatResumePlainText(normalizeParsedResume(JSON.parse(resume.parsedData)));
 
-  const baseName = resume.fileName.replace(/\.[^.]+$/, "") || "resume";
+  const baseName = sanitizeFilenamePart(resume.fileName.replace(/\.[^.]+$/, "") || "resume");
 
   if (format === "txt") {
     return new NextResponse(text, {

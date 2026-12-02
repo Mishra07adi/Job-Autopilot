@@ -265,7 +265,12 @@ export interface CandidateProfileData {
 }
 
 export interface EasyApplyResult {
-  status: "applied" | "needs_input" | "skipped_external" | "failed";
+  // "applied_unverified": a submit action was taken but no success confirmation
+  // could be detected afterward -- see naukri.ts's verifyApplySuccess(). Treated
+  // distinctly from "applied" (confirmed) so the audit trail doesn't overstate
+  // certainty; distinctly from "failed" since the application may well have gone
+  // through despite the lack of confirmation.
+  status: "applied" | "applied_unverified" | "needs_input" | "skipped_external" | "failed";
   answersJson?: string;
   errorReason?: string;
 }
@@ -275,9 +280,14 @@ export interface EasyApplyResult {
  * the multi-step modal using CandidateProfile data, answering unknown screening
  * questions via Ollama grounded on the resume text. There is no manual confirm gate
  * here per the project brief: an attempt that reaches the final step is submitted
- * for real. Quota (consumeDailyQuota) and the circuit breaker are both re-checked
- * here as a last line of defense even though queue.ts should already have checked
- * them before dispatching.
+ * for real.
+ *
+ * This function is the REAL enforcement point for both safety mechanisms, not a
+ * redundant backstop: checkCircuitBreaker() here is authoritative, and
+ * consumeDailyQuota() here is the atomic check-and-increment that actually counts
+ * against the daily cap. queue.ts's checkDailyQuota() before dispatching here is
+ * only a non-incrementing dry-run to fail fast without opening a browser -- it is
+ * not where the quota is actually enforced.
  */
 export async function applyToJob(
   jobUrl: string,

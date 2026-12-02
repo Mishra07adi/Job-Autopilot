@@ -51,15 +51,21 @@ export async function checkCircuitBreaker(platform: Platform): Promise<CircuitBr
 }
 
 export async function ensurePortalSession(platform: Platform) {
-  const existing = await prisma.portalSession.findUnique({ where: { platform } });
-  if (existing) return existing;
-
-  return prisma.portalSession.create({
-    data: {
+  // upsert, not findUnique-then-create: the latter has a race window between the
+  // read and the write where two concurrent callers can both see "no row" and both
+  // attempt to create one, and the loser throws a unique-constraint error instead
+  // of just getting the row. Found by the concurrent-quota test in
+  // tests/circuit-breaker-and-quota.test.ts -- upsert's insert-or-update is a
+  // single atomic statement, so concurrent callers converge on one row instead of
+  // racing to create it.
+  return prisma.portalSession.upsert({
+    where: { platform },
+    create: {
       platform,
       status: "disconnected",
       profileDir: `.browser-profiles/${platform}`,
     },
+    update: {},
   });
 }
 
@@ -159,18 +165,34 @@ export async function detectChallengeOrLogin(
   platform: Platform,
 ): Promise<ChallengeSignal> {
   const url = page.url();
-  const title = await page.title().catch(() => "");
 
   // 1. Login wall -- session got silently logged out, or we're not authenticated yet.
   if (LOGIN_WALL_HOSTS.some((fragment) => url.includes(fragment))) {
     return { hit: true, reason: "needs_login", detail: `redirected to login wall: ${url}` };
   }
 
+  // Inspecting the page (title/body text) can itself fail -- a timeout, a detached
+  // frame, a page that never finishes rendering. Code reviewer flagged (correctly)
+  // that the previous version caught these into "" and let them fall straight
+  // through every pattern test as if the page had loaded cleanly with no challenge
+  // text -- i.e. this safety gate was failing OPEN on exactly the cases ("can't
+  // tell what this page is") it exists to be conservative about. Track inspection
+  // failures explicitly and treat them as a hit (fail closed) rather than silently
+  // reading as "no challenge found".
+  let inspectionFailed = false;
+  const title = await page.title().catch(() => {
+    inspectionFailed = true;
+    return "";
+  });
+
   // Grab visible body text once; reuse for both challenge and WAF checks.
   const bodyText = await page
     .locator("body")
     .innerText({ timeout: 5000 })
-    .catch(() => "");
+    .catch(() => {
+      inspectionFailed = true;
+      return "";
+    });
 
   const haystack = `${title}\n${bodyText}`.slice(0, 5000); // bound the scan, pages can be huge
 
@@ -194,6 +216,19 @@ export async function detectChallengeOrLogin(
         detail: `challenge pattern matched (${pattern}) on ${platform} at ${url}`,
       };
     }
+  }
+
+  // Fail closed: we couldn't actually read the page (title/body inspection threw or
+  // timed out) and none of the known patterns matched because there was nothing
+  // reliable to match against -- this is "can't tell what this page is", not
+  // "confirmed clean". Treat it as a challenge hit rather than letting the caller
+  // proceed on an unverified page.
+  if (inspectionFailed) {
+    return {
+      hit: true,
+      reason: "challenge",
+      detail: `page inspection failed (title/body unreadable) on ${platform} at ${url} -- treating as a potential challenge rather than assuming the page is clear`,
+    };
   }
 
   return { hit: false };

@@ -54,6 +54,7 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 const APPLICATION_STATUS_TONE: Record<ApplicationStatus, StatusTone> = {
   ready_to_submit: "info",
   applied: "good",
+  applied_unverified: "warning",
   needs_input: "warning",
   skipped_external: "idle",
   needs_login: "warning",

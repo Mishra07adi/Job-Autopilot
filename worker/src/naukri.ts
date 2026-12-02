@@ -157,6 +157,10 @@ export async function searchJobs(keywords: string, location = ""): Promise<Naukr
  * the known Akamai block risk on Naukri, the breaker is checked both before
  * navigating AND immediately after (guardOrTrip), so a block encountered mid-flow
  * stops us before we attempt to interact with whatever page Akamai actually served.
+ *
+ * Same note as linkedin.ts's applyToJob: consumeDailyQuota() here is the real,
+ * atomic enforcement point for the daily cap. queue.ts's checkDailyQuota() before
+ * dispatching is only a non-incrementing dry-run / fail-fast optimization.
  */
 export async function applyToJob(
   jobUrl: string,
@@ -216,19 +220,77 @@ export async function applyToJob(
       if (await submitButton.count().then((n) => n > 0).catch(() => false)) {
         await humanClick(submitButton, page);
         await humanDelay(1000, 2000);
-        return { status: "applied", answersJson: JSON.stringify(answers) };
+        const confirmed = await verifyApplySuccess(page);
+        return {
+          status: confirmed ? "applied" : "applied_unverified",
+          answersJson: JSON.stringify(answers),
+          errorReason: confirmed
+            ? undefined
+            : "Clicked submit but no success confirmation (text or button-state change) was detected -- the application may or may not have actually gone through. Review manually.",
+        };
       }
 
-      // If there's nothing left to click and no question pending, assume Naukri's
-      // single-click apply already registered when we clicked Quick Apply above.
+      // Nothing left to click and no question pending -- Naukri's single-click
+      // apply (clicking Quick Apply above) may already have registered. Don't
+      // assume it did: check for an actual success signal before claiming "applied".
       break;
     }
 
-    return { status: "applied", answersJson: JSON.stringify(answers) };
+    const confirmed = await verifyApplySuccess(page);
+    return {
+      status: confirmed ? "applied" : "applied_unverified",
+      answersJson: JSON.stringify(answers),
+      errorReason: confirmed
+        ? undefined
+        : "No multi-step form appeared after Quick Apply, and no success confirmation was detected -- the application may or may not have actually gone through. Review manually.",
+    };
   } catch (err) {
     return { status: "failed", errorReason: String(err) };
   } finally {
     await page.close().catch(() => {});
+  }
+}
+
+const SUCCESS_TEXT_PATTERNS = [
+  /applied successfully/i,
+  /application (?:sent|submitted)/i,
+  /you(?:'| ha)ve already applied/i,
+];
+
+/**
+ * Best-effort check that a Quick Apply actually registered, rather than assuming
+ * success just because we clicked a button and nothing threw (code review finding:
+ * the previous version of this function returned "applied" unconditionally in this
+ * position with no verification at all). Looks for success-confirmation text, or the
+ * apply button itself having disappeared/changed state (e.g. now reading "Applied").
+ * Returns false (not confirmed) rather than throwing if inspection itself fails --
+ * callers treat "not confirmed" as applied_unverified, not as a hard failure, since
+ * the application may genuinely have gone through even if we can't prove it.
+ */
+async function verifyApplySuccess(page: Page): Promise<boolean> {
+  try {
+    const bodyText = await page.locator("body").innerText({ timeout: 3000 }).catch(() => "");
+    if (SUCCESS_TEXT_PATTERNS.some((p) => p.test(bodyText))) return true;
+
+    const stillShowsApplyButton = await page
+      .locator("button:has-text('Quick Apply'), button:has-text('Apply')")
+      .first()
+      .count()
+      .then((n) => n > 0)
+      .catch(() => false);
+    // If the original apply button is gone (or disabled/renamed), that's a weaker
+    // but still useful positive signal that something changed as a result of the click.
+    if (!stillShowsApplyButton) return true;
+
+    const appliedBadge = await page
+      .locator("text=/already applied/i, button:has-text('Applied'):disabled")
+      .first()
+      .count()
+      .then((n) => n > 0)
+      .catch(() => false);
+    return appliedBadge;
+  } catch {
+    return false;
   }
 }
 
