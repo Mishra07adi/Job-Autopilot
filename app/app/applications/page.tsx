@@ -162,6 +162,7 @@ export default function ApplicationsPage() {
                         variant="ghost"
                         size="icon-sm"
                         render={<Link href={app.job.url} target="_blank" rel="noreferrer" />}
+                        nativeButton={false}
                       >
                         <ExternalLinkIcon className="size-3.5" />
                       </Button>

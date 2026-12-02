@@ -90,7 +90,7 @@ export default function DashboardPage() {
         title="Dashboard"
         description="Everything the autopilot has done, and everything it's about to do."
         actions={
-          <Button render={<Link href="/jobs" />} size="sm">
+          <Button render={<Link href="/jobs" />} nativeButton={false} size="sm">
             <SendIcon className="size-4" />
             Search for jobs
           </Button>
@@ -157,7 +157,7 @@ export default function DashboardPage() {
                     title="No jobs yet"
                     description="Trigger a search from the Jobs page once a resume is uploaded."
                     action={
-                      <Button render={<Link href="/jobs" />} size="sm" variant="outline">
+                      <Button render={<Link href="/jobs" />} nativeButton={false} size="sm" variant="outline">
                         Go to Jobs
                       </Button>
                     }

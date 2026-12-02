@@ -180,6 +180,7 @@ export default function ResumePage() {
                       <Button
                         disabled={!resume.tailoredText}
                         render={<a href={`/api/resumes/${resume.id}/download`} download />}
+                        nativeButton={false}
                       >
                         <DownloadIcon className="size-4" />
                         Download tailored resume

@@ -209,7 +209,12 @@ export default function JobsPage() {
                     <JobStatusBadge status={job.status} />
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon-sm" render={<Link href={job.url} target="_blank" rel="noreferrer" />}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      render={<Link href={job.url} target="_blank" rel="noreferrer" />}
+                      nativeButton={false}
+                    >
                       <ExternalLinkIcon className="size-3.5" />
                     </Button>
                   </TableCell>
