@@ -1,69 +1,202 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import Link from "next/link";
+import {
+  ActivityIcon,
+  BriefcaseIcon,
+  FileTextIcon,
+  MailCheckIcon,
+  SendIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/page-header";
+import { ErrorState, EmptyState } from "@/components/shared/async-state";
+import { ResumeStatusBadge } from "@/components/shared/status-badge";
+import { StatCard, StatCardSkeleton } from "@/components/dashboard/stat-card";
+import { ActivityFeed } from "@/components/dashboard/activity-feed";
+import { apiGet } from "@/components/shared/api";
+import { useAsyncData } from "@/components/shared/use-async-data";
+import type { AutomationRun, ColdEmail, Job, Resume } from "@/components/shared/types";
+
+interface DashboardData {
+  resume: Resume | null;
+  jobs: Job[];
+  applications: { id: number; status: string; createdAt: string }[];
+  emailsSentToday: number;
+  runs: AutomationRun[];
+}
+
+async function loadDashboard(): Promise<DashboardData> {
+  const [resumesRes, jobsRes, appsRes, emailsRes, runsRes] = await Promise.all([
+    apiGet<Resume[] | { resumes: Resume[] }>("/api/resumes"),
+    apiGet<Job[] | { jobs: Job[] }>("/api/jobs"),
+    apiGet<{ id: number; status: string; createdAt: string }[] | { applications: { id: number; status: string; createdAt: string }[] }>(
+      "/api/applications"
+    ),
+    apiGet<ColdEmail[] | { emails: ColdEmail[] }>("/api/emails"),
+    apiGet<AutomationRun[] | { runs: AutomationRun[] }>("/api/automation/runs"),
+  ]);
+
+  // If literally every call failed, surface a single error state rather than five.
+  if (!resumesRes.ok && !jobsRes.ok && !appsRes.ok && !emailsRes.ok && !runsRes.ok) {
+    throw new Error(resumesRes.error);
+  }
+
+  const resumes = resumesRes.ok
+    ? Array.isArray(resumesRes.data)
+      ? resumesRes.data
+      : resumesRes.data.resumes ?? []
+    : [];
+  const jobs = jobsRes.ok ? (Array.isArray(jobsRes.data) ? jobsRes.data : jobsRes.data.jobs ?? []) : [];
+  const applications = appsRes.ok
+    ? Array.isArray(appsRes.data)
+      ? appsRes.data
+      : appsRes.data.applications ?? []
+    : [];
+  const emails = emailsRes.ok
+    ? Array.isArray(emailsRes.data)
+      ? emailsRes.data
+      : emailsRes.data.emails ?? []
+    : [];
+  const runs = runsRes.ok ? (Array.isArray(runsRes.data) ? runsRes.data : runsRes.data.runs ?? []) : [];
+
+  const today = new Date().toISOString().slice(0, 10);
+  const emailsSentToday = emails.filter(
+    (e) => e.status === "sent" && e.sentAt && e.sentAt.slice(0, 10) === today
+  ).length;
+
+  const latestResume = [...resumes].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  )[0];
+
+  return {
+    resume: latestResume ?? null,
+    jobs,
+    applications,
+    emailsSentToday,
+    runs: [...runs]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 8),
+  };
+}
+
+export default function DashboardPage() {
+  const { state, refresh } = useAsyncData(loadDashboard);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex flex-1 flex-col gap-6">
+      <PageHeader
+        title="Dashboard"
+        description="Everything the autopilot has done, and everything it's about to do."
+        actions={
+          <Button render={<Link href="/jobs" />} size="sm">
+            <SendIcon className="size-4" />
+            Search for jobs
+          </Button>
+        }
+      />
+
+      {state.status === "error" && (
+        <ErrorState message={`Dashboard data couldn't load: ${state.error}`} onRetry={refresh} />
+      )}
+
+      {state.status === "loading" && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <StatCardSkeleton key={i} />
+          ))}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+      )}
+
+      {state.status === "ready" && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Resume"
+              icon={<FileTextIcon className="size-4" />}
+              value={state.data.resume ? <ResumeStatusBadge status={state.data.resume.status} /> : "none"}
+              hint={
+                state.data.resume
+                  ? `ATS score: ${state.data.resume.atsScore ?? "—"}`
+                  : "Upload a resume to get started"
+              }
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+            <StatCard
+              label="Jobs matched"
+              icon={<BriefcaseIcon className="size-4" />}
+              value={state.data.jobs.length}
+              hint={`${state.data.jobs.filter((j) => j.status === "matched").length} awaiting action`}
+            />
+            <StatCard
+              label="Pending applications"
+              icon={<SendIcon className="size-4" />}
+              value={state.data.applications.filter((a) => a.status === "ready_to_submit").length}
+              tone="warning"
+              hint={`${state.data.applications.filter((a) => a.status === "applied").length} applied total`}
+            />
+            <StatCard
+              label="Emails sent today"
+              icon={<MailCheckIcon className="size-4" />}
+              value={state.data.emailsSentToday}
+              tone="good"
+              hint="Cold outreach to HR contacts"
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Job pipeline</CardTitle>
+                <CardDescription>Status breakdown across every matched job.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {state.data.jobs.length === 0 ? (
+                  <EmptyState
+                    icon={<BriefcaseIcon />}
+                    title="No jobs yet"
+                    description="Trigger a search from the Jobs page once a resume is uploaded."
+                    action={
+                      <Button render={<Link href="/jobs" />} size="sm" variant="outline">
+                        Go to Jobs
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {(["matched", "applied", "skipped", "failed"] as const).map((status) => {
+                      const count = state.data.jobs.filter((j) => j.status === status).length;
+                      return (
+                        <div key={status} className="rounded-lg border p-3">
+                          <p className="text-xs text-muted-foreground capitalize">{status}</p>
+                          <p className="font-heading text-xl font-semibold">{count}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ActivityIcon className="size-4" />
+                  Recent activity
+                </CardTitle>
+                <CardDescription>Latest automation run steps.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {state.data.runs.length === 0 ? (
+                  <EmptyState title="No runs yet" description="The worker hasn't logged any activity yet." />
+                ) : (
+                  <ActivityFeed runs={state.data.runs} />
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
     </div>
   );
 }
