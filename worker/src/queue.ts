@@ -134,13 +134,13 @@ async function handleOpenLogin(task: Task) {
     return;
   }
 
-  const breaker = await checkCircuitBreaker(task.platform as "linkedin" | "naukri");
-  if (!breaker.allowed) {
-    await logRun(task.id, "open_login", "failed", breaker.reason);
-    await finishTask(task.id, "failed", { error: breaker.reason });
-    return;
-  }
-
+  // Deliberately NOT gated behind checkCircuitBreaker. Opening a login window is a
+  // rare, human-initiated recovery action -- the opposite of the automated hammering
+  // pattern the breaker exists to stop. Blocking it on a cooldown (especially a
+  // needs_login cooldown, which this action exists specifically to resolve) would
+  // make it impossible for a human to ever fix a paused session without just waiting
+  // out the timer. Found live: clicking "Login" repeatedly after a needs_login trip
+  // did nothing because this check used to block it every time.
   const result = await mod.startLoginFlow();
   await logRun(task.id, "open_login", "done", result.message);
   await finishTask(task.id, "done", result);

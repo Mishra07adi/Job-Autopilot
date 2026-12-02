@@ -41,7 +41,12 @@ export async function startLoginFlow(): Promise<{ status: string; message: strin
 
   // Even the login page itself can come back as an Akamai block page -- check
   // immediately rather than assuming the login URL is always safe to hit.
-  const tripped = await guardOrTrip(page, PLATFORM);
+  // skipLoginWallCheck: true because we just navigated to the login page ON
+  // PURPOSE -- without this, guardOrTrip's login-wall rule matches the login
+  // URL we're intentionally sitting on and trips "needs_login" every single
+  // time, regardless of whether a real block is present. Only still checking
+  // for actual WAF/challenge patterns here, which remains meaningful.
+  const tripped = await guardOrTrip(page, PLATFORM, { skipLoginWallCheck: true });
 
   if (!tripped) {
     await prisma.portalSession.upsert({

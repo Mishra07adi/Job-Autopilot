@@ -69,8 +69,23 @@ export async function ensurePortalSession(platform: Platform) {
   });
 }
 
-/** 24-48h out from now, jittered in minutes so platforms don't resume in lockstep. */
-function jitteredCooldownUntil(): Date {
+/**
+ * 24-48h out from now for a genuine hostile signal (WAF block / CAPTCHA / rate
+ * limit) -- jittered so platforms don't resume in lockstep. "needs_login" gets a
+ * much shorter cooldown: it isn't a hostile block, it's just "not authenticated",
+ * and the fix is immediate (a human logs in) rather than something to wait a day
+ * for. This cooldown only exists to stop the worker's OWN automated search/apply/
+ * scan tasks from busy-looping against a login wall every poll cycle -- it must
+ * never be the thing standing between a human and fixing needs_login, which is
+ * why handleOpenLogin in queue.ts bypasses the breaker check entirely regardless
+ * of this value.
+ */
+function jitteredCooldownUntil(reason: CooldownReason): Date {
+  if (reason === "needs_login") {
+    const minMs = 5 * 60 * 1000;
+    const maxMs = 15 * 60 * 1000;
+    return new Date(Date.now() + minMs + Math.random() * (maxMs - minMs));
+  }
   const minMs = 24 * 60 * 60 * 1000;
   const maxMs = 48 * 60 * 60 * 1000;
   const ms = minMs + Math.random() * (maxMs - minMs);
@@ -78,13 +93,14 @@ function jitteredCooldownUntil(): Date {
 }
 
 /**
- * Trips the circuit breaker for a platform: sets a jittered 24-48h cooldown, records
- * the reason, and updates PortalSession.status. Call this the moment
+ * Trips the circuit breaker for a platform: sets a jittered cooldown (24-48h for a
+ * real block, 5-15min for needs_login -- see jitteredCooldownUntil), records the
+ * reason, and updates PortalSession.status. Call this the moment
  * detectChallengeOrLogin (or any other check) finds a problem, then return
  * immediately from the caller -- do not attempt anything else in that run.
  */
 export async function tripCircuitBreaker(platform: Platform, reason: CooldownReason): Promise<void> {
-  const cooldownUntil = jitteredCooldownUntil();
+  const cooldownUntil = jitteredCooldownUntil(reason);
   const status = reason === "needs_login" ? "needs_login" : "paused";
 
   await prisma.portalSession.upsert({
@@ -159,15 +175,27 @@ const WAF_BLOCK_PATTERNS = [
  * "Access Denied" / edgesuite.net block seen on Naukri previously). Does NOT trip
  * the breaker itself -- callers should call tripCircuitBreaker() with the returned
  * reason so the call site can log/contextualize before stopping.
+ *
+ * `skipLoginWallCheck`: pass true when the caller just navigated TO a login page on
+ * purpose (e.g. startLoginFlow opening naukri.com/nlogin/login) -- the login-wall
+ * check below matches on the login URL itself, so without this it would trip
+ * "needs_login" on every single call regardless of whether anything is actually
+ * wrong, since arriving at the login page you just navigated to isn't a redirect,
+ * it's expected. Found live: Naukri's startLoginFlow tripped needs_login on every
+ * attempt for exactly this reason, making it impossible to tell a real block from
+ * a normal login page load. Callers verifying an ALREADY-AUTHENTICATED page (e.g.
+ * verifySession navigating to the feed/home URL) should leave this false --
+ * ending up back on a login page there really does mean "redirected", not expected.
  */
 export async function detectChallengeOrLogin(
   page: Page,
   platform: Platform,
+  options: { skipLoginWallCheck?: boolean } = {},
 ): Promise<ChallengeSignal> {
   const url = page.url();
 
   // 1. Login wall -- session got silently logged out, or we're not authenticated yet.
-  if (LOGIN_WALL_HOSTS.some((fragment) => url.includes(fragment))) {
+  if (!options.skipLoginWallCheck && LOGIN_WALL_HOSTS.some((fragment) => url.includes(fragment))) {
     return { hit: true, reason: "needs_login", detail: `redirected to login wall: ${url}` };
   }
 
@@ -237,9 +265,14 @@ export async function detectChallengeOrLogin(
 /**
  * Convenience wrapper: runs detectChallengeOrLogin, and if it hits, trips the
  * breaker and returns true (meaning "stop now"). Returns false if clear to proceed.
+ * See detectChallengeOrLogin's doc comment for when to pass skipLoginWallCheck.
  */
-export async function guardOrTrip(page: Page, platform: Platform): Promise<boolean> {
-  const signal = await detectChallengeOrLogin(page, platform);
+export async function guardOrTrip(
+  page: Page,
+  platform: Platform,
+  options: { skipLoginWallCheck?: boolean } = {},
+): Promise<boolean> {
+  const signal = await detectChallengeOrLogin(page, platform, options);
   if (signal.hit && signal.reason) {
     console.error(`[circuit-breaker] ${signal.detail}`);
     await tripCircuitBreaker(platform, signal.reason);
