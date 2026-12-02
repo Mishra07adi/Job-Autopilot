@@ -59,6 +59,19 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+
+  /* Wire the brand-tinted elevation scale (defined per-mode in :root/.dark below)
+     into Tailwind's shadow namespace. Without this, the bare `shadow-sm`/
+     `shadow-md`/`hover:shadow-lg` utilities used directly in card.tsx/button.tsx/
+     stat-card.tsx fall back to Tailwind's stock gray shadow scale instead of
+     these tinted values -- `--shadow-*` custom properties only drive Tailwind's
+     generated utilities when declared inside @theme, a plain :root declaration
+     of the same name is invisible to the utility generator. Same pattern as
+     every --color-* token above (right-hand var() looks circular but isn't --
+     it's reading the plain :root/.dark custom property of the same name). */
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
 }
 
 :root {

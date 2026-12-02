@@ -118,7 +118,11 @@ test("consumeDailyQuota resets appliesToday to 0 when the date has rolled over",
   assert.equal(result.appliesToday, 1, "should reset to 0 then increment to 1, not inherit yesterday's count");
 
   const session = await prisma.portalSession.findUnique({ where: { platform: PLATFORM } });
-  const today = new Date().toISOString().slice(0, 10);
+  // Must match quota.ts's todayStr(), which uses LOCAL date components, not
+  // toISOString() (UTC) -- those two can disagree for part of the day depending
+  // on timezone offset, which is exactly what made this assertion flaky.
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   assert.equal(session?.appliesDate, today);
 });
 
