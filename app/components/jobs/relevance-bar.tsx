@@ -1,7 +1,12 @@
 import { cn } from "@/lib/utils";
 
 export function RelevanceBar({ score }: { score: number }) {
-  const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
+  // Job.relevanceScore is already 0-100 (see lib/job-relevance.ts's scoreJobRelevance,
+  // which explicitly clamps to that range) -- multiplying by 100 here was treating it
+  // as a 0-1 fraction instead, so every nonzero score overflowed past 100 and got
+  // clamped to a flat "100%", while a genuine 0 showed "0%". Found live: every job
+  // in a real search showed either exactly 100% or exactly 0%, nothing in between.
+  const pct = Math.max(0, Math.min(100, Math.round(score)));
   const tone =
     pct >= 75
       ? "bg-gradient-to-r from-teal-400 to-emerald-500"
