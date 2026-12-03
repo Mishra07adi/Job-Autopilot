@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { apiGet } from "@/components/shared/api";
 import { TONE_DOT, type StatusTone } from "@/components/shared/status-badge";
-import type { HealthStatus, PortalSession } from "@/components/shared/types";
+import type { HealthPortal, HealthStatus } from "@/components/shared/types";
 
 const POLL_MS = 30_000;
 
@@ -28,7 +28,7 @@ function formatRelativeFuture(iso: string | null): string | null {
   return `${days}d`;
 }
 
-function portalPillState(session: PortalSession | null): {
+function portalPillState(session: HealthPortal | null): {
   tone: StatusTone;
   label: string;
   detail: string;
@@ -117,10 +117,17 @@ export function HealthPills() {
     );
   }
 
-  const ollamaTone: StatusTone = health?.ollama === "ok" ? "good" : health?.ollama === "error" ? "error" : "idle";
-  const smtpTone: StatusTone = health?.smtp === "ok" ? "good" : health?.smtp === "error" ? "error" : "idle";
-  const linkedin = portalPillState(health?.linkedin ?? null);
-  const naukri = portalPillState(health?.naukri ?? null);
+  // health.ollama/health.smtp are { ok: boolean, detail?: string } objects, and
+  // per-platform status comes as a flat `portals` array — not separate
+  // `linkedin`/`naukri` keys. See the HealthStatus type's doc comment for why
+  // this matters (a prior mismatched assumption here silently stuck every pill
+  // on "unknown" without ever throwing).
+  const ollamaOk = health?.ollama?.ok;
+  const smtpOk = health?.smtp?.ok;
+  const ollamaTone: StatusTone = ollamaOk === true ? "good" : ollamaOk === false ? "error" : "idle";
+  const smtpTone: StatusTone = smtpOk === true ? "good" : smtpOk === false ? "error" : "idle";
+  const linkedin = portalPillState(health?.portals?.find((p) => p.platform === "linkedin") ?? null);
+  const naukri = portalPillState(health?.portals?.find((p) => p.platform === "naukri") ?? null);
 
   return (
     <div className="flex items-center gap-2">
@@ -128,10 +135,10 @@ export function HealthPills() {
         label="Ollama"
         tone={ollamaTone}
         detail={
-          health?.ollama === "ok"
+          ollamaOk === true
             ? "Local Ollama model reachable."
-            : health?.ollama === "error"
-              ? "Ollama unreachable — resume AI features will degrade."
+            : ollamaOk === false
+              ? health?.ollama?.detail ?? "Ollama unreachable — resume AI features will degrade."
               : "Ollama status unknown."
         }
       />
@@ -139,10 +146,10 @@ export function HealthPills() {
         label="SMTP"
         tone={smtpTone}
         detail={
-          health?.smtp === "ok"
+          smtpOk === true
             ? "SMTP/Gmail App Password configured."
-            : health?.smtp === "error"
-              ? "SMTP not configured or unreachable — cold emails can't send."
+            : smtpOk === false
+              ? health?.smtp?.detail ?? "SMTP not configured or unreachable — cold emails can't send."
               : "SMTP status unknown."
         }
       />

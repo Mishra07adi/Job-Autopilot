@@ -27,6 +27,8 @@ export async function GET() {
     status: p.status,
     cooldownUntil: p.cooldownUntil ? p.cooldownUntil.toISOString() : null,
     cooldownReason: p.cooldownReason,
+    accountLabel: p.accountLabel,
+    lastVerifiedAt: p.lastVerifiedAt ? p.lastVerifiedAt.toISOString() : null,
   }));
 
   return NextResponse.json({ ollama, smtp, portals });

@@ -178,11 +178,25 @@ export interface AutomationRun {
   createdAt: string;
 }
 
+export interface HealthPortal {
+  platform: PortalPlatform;
+  status: PortalStatus;
+  cooldownUntil: string | null;
+  cooldownReason: string | null;
+  accountLabel?: string | null;
+  lastVerifiedAt?: string | null;
+}
+
+// Matches the real GET /api/health response (app/app/api/health/route.ts) —
+// ollama/smtp are objects with a boolean `ok`, not bare "ok"/"error" strings, and
+// portal status comes back as a flat `portals` array (one entry per platform), not
+// as separate `linkedin`/`naukri` keys. A prior version of this type assumed the
+// latter shape, which never matched the server and left the top-bar health pills
+// silently stuck on "unknown" for every field (no crash, just wrong status).
 export interface HealthStatus {
-  ollama: "ok" | "error" | "unknown";
-  smtp: "ok" | "error" | "unknown";
-  linkedin: PortalSession | null;
-  naukri: PortalSession | null;
+  ollama: { ok: boolean; detail?: string };
+  smtp: { ok: boolean; detail?: string };
+  portals: HealthPortal[];
 }
 
 export const DAILY_APPLY_CAP = 20; // display-only fallback if the API doesn't expose a configured max
