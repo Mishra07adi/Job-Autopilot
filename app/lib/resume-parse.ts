@@ -4,8 +4,30 @@
 // ParsedResumeData (lib/resume-types.ts).
 
 import mammoth from "mammoth";
+// Statically import the pdfjs-dist worker module (the same "legacy" build
+// pdf-parse uses internally). In Node, pdfjs-dist always runs with its real
+// worker disabled and instead builds a "fake" in-process worker. Normally it
+// does this by dynamically `import()`-ing `GlobalWorkerOptions.workerSrc`
+// (a *path string*, defaulting to the relative "./pdf.worker.mjs") — under
+// Next.js/Turbopack dev bundling, pdf-parse/pdfjs-dist get re-chunked into
+// files that live at different paths than the real package, so that
+// path-based import fails with "Cannot find module '.../chunks/pdf.worker.mjs'".
+// pdfjs-dist's PDFWorker has a documented escape hatch for exactly this: if
+// `globalThis.pdfjsWorker.WorkerMessageHandler` is already set, it's used
+// directly and the path-based `import()` is never attempted at all. Since
+// this is a real, static ES import (not a runtime-computed path), Turbopack
+// bundles it normally and there's no path resolution to break.
+import { WorkerMessageHandler } from "pdfjs-dist/legacy/build/pdf.worker.mjs";
 import { ollamaGenerateJson } from "./ollama";
 import { EMPTY_PARSED_RESUME, normalizeParsedResume, type ParsedResumeData } from "./resume-types";
+
+declare global {
+  var pdfjsWorker: { WorkerMessageHandler: typeof WorkerMessageHandler } | undefined;
+}
+
+function ensurePdfWorkerConfigured() {
+  globalThis.pdfjsWorker ??= { WorkerMessageHandler };
+}
 
 export class ResumeParseError extends Error {
   constructor(message: string) {
@@ -23,6 +45,7 @@ export async function extractRawText(buffer: Buffer, fileName: string, mimeType?
     lowerName.endsWith(".docx");
 
   if (isPdf) {
+    ensurePdfWorkerConfigured();
     const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: buffer });
     try {
